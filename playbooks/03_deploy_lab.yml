@@ -13,8 +13,11 @@
   become: true
   gather_facts: false
 
+  # netlab_vars_file / netlab_container_runtime: overrides for environments
+  # other than AWS - defaults preserve AWS's exact current behavior (no
+  # --runtime flag at all, so it falls back to host-default Docker).
   vars_files:
-    - ../vars/netlab.yml
+    - "../vars/{{ netlab_vars_file | default('netlab.yml') }}"
 
   vars:
     lab_reconfigure: false
@@ -32,7 +35,9 @@
       register: topology
 
     - name: Inspect running lab
-      ansible.builtin.command: containerlab inspect -t {{ lab_topology_file }} --format json
+      ansible.builtin.command: >-
+        containerlab inspect -t {{ lab_topology_file }} --format json
+        {{ ('--runtime ' ~ netlab_container_runtime) if netlab_container_runtime | default('') | length > 0 else '' }}
       register: inspect
       changed_when: false
       failed_when: false
@@ -50,7 +55,9 @@
     # containers still exist and a plain deploy refuses to run. Device config
     # is restored from NetBox by "Configure Devices" afterwards.
     - name: Deploy lab
-      ansible.builtin.command: containerlab deploy -t {{ lab_topology_file }} --reconfigure
+      ansible.builtin.command: >-
+        containerlab deploy -t {{ lab_topology_file }} --reconfigure
+        {{ ('--runtime ' ~ netlab_container_runtime) if netlab_container_runtime | default('') | length > 0 else '' }}
       args:
         chdir: "{{ lab_dir }}"
       when: >-
@@ -64,7 +71,7 @@
   gather_facts: false
 
   vars_files:
-    - ../vars/netlab.yml
+    - "../vars/{{ netlab_vars_file | default('netlab.yml') }}"
 
   vars:
     lab_active_nodes: "{{ hostvars[groups['role_labhost'][0]].lab_active_nodes }}"
@@ -73,10 +80,17 @@
 
     # vrnetlab (c8000v) opens port 22 as soon as QEMU starts, long before
     # IOS-XE is up, so wait for the SSH banner rather than an open port.
+    #
+    # AWS: mgmt bridge is routed into the VPC, so AAP reaches each device's
+    # mgmt_ip directly on 22 (item.ssh_port undefined there - unchanged).
+    # Shared lab: mgmt bridge isn't routed - each device publishes its own
+    # NAT'd host port on the lab host itself (lab_external_host), per
+    # vars/netlab-shared-lab.yml's ssh_port. Same NAT'd-port workaround as
+    # inventories/netbox-shared-lab.yml's compose block, applied here too.
     - name: Wait for SSH on each device mgmt IP (routed via the lab host)
       ansible.builtin.wait_for:
-        host: "{{ item.mgmt_ip }}"
-        port: 22
+        host: "{{ item.mgmt_ip if item.ssh_port is not defined else (lab_external_host | default('')) }}"
+        port: "{{ item.ssh_port | default(22) }}"
         search_regex: "^SSH-"
         timeout: "{{ 1200 if item.kind == 'cisco_c8000v' else 600 }}"
       loop: "{{ lab_active_nodes }}"

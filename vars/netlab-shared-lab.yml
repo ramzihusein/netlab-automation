@@ -8,6 +8,16 @@
 netlab_tag: netlab
 dns_zone: shadowman.dev  # TODO confirm: is this the right zone for AAP/NetBox/etc in this lab?
 
+# containerlab host uses podman, not Docker (confirmed via `inspect`) - read
+# by 03_deploy_lab.yml's deploy/inspect commands. Empty/undefined (AWS's
+# vars/netlab.yml) means no --runtime flag at all, falling back to Docker.
+netlab_container_runtime: podman
+
+# Hostname AAP/NetBox use to reach devices' NAT'd SSH ports (mgmt bridge
+# isn't routed - see lab_nodes[].ssh_port below and
+# inventories/netbox-shared-lab.yml's compose block, same workaround).
+lab_external_host: containerlab.shadowman.dev
+
 # ---------------------------------------------------------------------------
 # No AWS here: no aws_region, no aws_prefixes/server_ip_range CIDR-reservation
 # dance. NetBox is still the source of truth for IPs; there's just no AWS
