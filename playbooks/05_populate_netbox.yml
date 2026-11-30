@@ -92,10 +92,14 @@
     - name: Site
       netbox.netbox.netbox_site:
         data:
-          name: NetLab AWS
+          name: "{{ netlab_site_name | default('NetLab AWS') }}"
           slug: "{{ site_slug }}"
           status: active
-          description: "containerlab on EC2 ({{ aws_region }})"
+          # aws_region gets its own default() too, so this is safe even when
+          # netlab_site_description IS passed in (Jinja evaluates filter
+          # arguments eagerly, regardless of whether default() ends up using
+          # them) - not just when it falls through to the AWS-shaped default.
+          description: "{{ netlab_site_description | default('containerlab on EC2 (' ~ (aws_region | default('')) ~ ')') }}"
           tags: ["{{ netlab_tag }}"]
 
     - name: Device roles
@@ -195,11 +199,14 @@
         label: "{{ item.prefix }}"
       when: item.prefix not in have_prefixes
 
-    # netbox.netbox has no module for IP ranges.
+    # netbox.netbox has no module for IP ranges. Only relevant where there's a
+    # Linux/Windows demo fleet to allocate server IPs for (server_ip_range is
+    # AWS-only - out of scope for environments without that fleet).
     - name: Look for the demo servers' address range
       ansible.builtin.uri:
         url: "{{ netbox_url }}/api/ipam/ip-ranges/?start_address={{ server_ip_range.start_address | ansible.utils.ipaddr('address') }}"
       register: server_range
+      when: server_ip_range is defined
 
     - name: Address range for the demo servers
       ansible.builtin.uri:
@@ -207,6 +214,9 @@
         method: POST
         body: "{{ server_ip_range | combine({'status': 'active', 'tags': [{'slug': netlab_tag}]}) }}"
         status_code: 201
+      # short-circuits before touching server_range, which is only registered
+      # (by the task above) when server_ip_range is defined in the first place
+      when: server_ip_range is defined and server_range.json.count == 0
       when: server_range.json.count == 0
 
     # Unused on AWS (mgmt bridge is routed into the VPC, devices reached by
