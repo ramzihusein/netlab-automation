@@ -284,7 +284,30 @@ Shared Mattermost:
     that isn't part of the routed internal network at all (not even for AAP) — the NAT'd
     `ssh_port` workaround stays necessary regardless of this VPN clarification.
 
+## Progress: NetBox installed
+
+`netbox2.shadowman.dev` is up and verified — NetBox 4.3.7, `netbox_bgp` 0.16.1 plugin loaded,
+`aap` API token confirmed working from outside the VM (`/api/status/`, `/api/plugins/bgp/session/`
+both 200). Installed via a dedicated "Install Netbox" JT on the shared AAP (Networking org),
+using a small static inventory (`role_netbox` group, just this host) and the existing
+`Shadowman Local Root` SSH credential + a new `NetBox API` credential type/instance (mirroring
+AWS's exactly, per `bootstrap/aap_bootstrap.py`'s `credential_types()`).
+
+Needed one real fix along the way: `04_install_netbox.yml`'s Docker-install step only had an
+Ubuntu/apt path (this host is RHEL 9) — fixed with `tasks/docker_rhel.yml` + a conditional
+include, committed and pushed to `shared-lab`.
+
+Known, accepted gap: the playbook's second play (verifies AAP can reach NetBox) targets
+`hosts: localhost`, which never matches when the JT's `limit` is set to `role_netbox` — it
+silently skips. Not a real problem (we verified the same things manually, same result), but
+worth knowing if this JT's success/failure status alone is ever trusted without checking stdout.
+
 ## Next step
-Once you've gathered the above, I'll scaffold `vars/netlab-shared-lab.yml` with real values, add
-the `--network-only` flag to `aap_bootstrap.py`, and produce the exact bootstrap command + any
-vCenter provisioning script for you to run.
+
+NetBox is running but empty — next is populating it from `vars/netlab-shared-lab.yml`'s seed
+topology (`playbooks/05_populate_netbox.yml`, same JT-on-shared-AAP pattern as the install),
+then deploying the actual containerlab topology on `containerlab.shadowman.dev`. The
+`--network-only` flag in `aap_bootstrap.py` is still unbuilt — still needed eventually for a
+clean, repeatable bootstrap, but everything so far has been done by hand-building individual JTs,
+which has also been a useful way to surface gaps (the RHEL fix, the credential-reuse patterns)
+before committing to the full automated bootstrap.
