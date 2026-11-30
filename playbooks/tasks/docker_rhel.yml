@@ -1,0 +1,27 @@
+---
+# Install Docker Engine + compose plugin on RHEL (the shared-lab NetBox host runs
+# RHEL 9, cloned from a VMware template — unlike the AWS NetBox host, which is
+# Ubuntu and uses tasks/docker.yml). Docker isn't in RHEL's own repos, but
+# get.docker.com's install script detects RHEL/dnf correctly on its own.
+
+- name: Install base packages
+  ansible.builtin.dnf:
+    name: [ca-certificates, curl, git, make, jq]
+    update_cache: true
+
+- name: Install Docker Engine
+  ansible.builtin.shell: curl -fsSL https://get.docker.com | sh
+  args:
+    creates: /usr/bin/docker
+
+- name: Start Docker
+  ansible.builtin.systemd_service:
+    name: docker
+    enabled: true
+    state: started
+
+- name: Let the login user run docker
+  ansible.builtin.user:
+    name: "{{ ansible_user }}"
+    groups: docker
+    append: true

@@ -145,52 +145,144 @@ Containerlab host (shared):
 - [x] Noted in passing, not blocking: 2 of the 4 existing "spineleaf" containers (`clabspine1`/
       `clabspine2`, `nexus10-ee` kind) show `(unhealthy)` in `podman ps`. Not netlab's problem to
       fix, but worth asking the lab's owner about — they're consuming resources regardless.
-- [ ] **Open question that matters more than it looks**: every existing container shows a
-      host-port NAT mapping (`0.0.0.0:2121->22/tcp`, etc.) rather than relying purely on a
-      routable mgmt bridge — different from AWS, where devices are reached directly via mgmt IP
-      because that bridge is routed into the VPC. Need to confirm once netlab's topology is up:
-      is `172.20.21.x` (the new mgmt subnet) directly reachable from outside the host (NetBox,
-      AAP, your laptop over VPN), or is a mapped host port (`containerlab.shadowman.dev:21xx`)
-      the only way in? If it's the latter, NetBox primary IPs, AAP credentials, and the self-heal
-      syslog path all need to address devices differently than the AWS environment does.
-      Test: `ssh admin@172.20.21.11` (direct) vs `ssh admin@containerlab.shadowman.dev -p <mapped-port>`.
+- [x] **Resolved**: tested directly — a connect to a "spineleaf" node's mgmt IP hung, only its
+      published host port worked, confirming the mgmt bridge isn't routed from outside this host
+      (unlike AWS). Full fix implemented on branch `shared-lab`: per-node `ssh_port`, topology
+      template publishes it, new NetBox custom field `clab_ssh_port`, new inventory source with a
+      `compose` block turning it into `ansible_host`/`ansible_port`. See "Done" section above.
 
 vCenter/ESXi (for the new NetBox VM):
-- [ ] vCenter URL, a template/ISO to start from, datastore, network/port group, and whether you
-      want me to write this as a `govc`/Terraform script or a step-by-step doc for you to execute.
-- [ ] DNS entry or static IP plan for the new NetBox instance.
+- [x] vCenter URL: `vcenter.shadowman.dev` (`/Shadowman-DC` datacenter). `containerlab.shadowman.dev`
+      lives at `/Shadowman-DC/vm/Lab virtual machine/`.
+- [x] **Decided: build a separate new VM** (e.g. `netlab-netbox.shadowman.dev`). SSH investigation
+      of `netbox.shadowman.dev` found it's not actually bare — there's a real `netbox-docker`
+      reference deployment there (NetBox 4.2, Postgres 17, Redis/Valkey, worker, housekeeping),
+      just every container `Exited` for 22 months (httpd's default page on 80/443 is all that's
+      actually running). Chose not to touch/start it: unconfirmed ownership, and starting
+      22-month-stale containers is low-risk but not zero-risk (unknown what a housekeeping job or
+      webhook retry might do on wake). Building fresh keeps this fully within what's understood
+      and owned, at the cost of some redundancy. Still worth telling the colleague what was found,
+      just not as a blocker anymore.
+- [x] Template: **`RHEL9_ShadowMan`** (confirmed a real template via `config.template=true`; 4GB
+      RAM, 2 vCPU, guest OS tag matches correctly — `RHEL10_ShadowMan` also exists but its guest
+      OS tag incorrectly says RHEL9, a stale label from cloning, so RHEL9 is the cleaner pick).
+- [x] Datastore: **`vsanDatastore`** (74.5TB total, 63.7TB free — the real shared storage; the
+      `vxrail0{1,2,3}-local` datastores are ~95GB each, likely just per-node boot/cache, not
+      meant for general VMs).
+- [x] Network: **`LAN02`** — matches both `containerlab.shadowman.dev` and the previous (dormant)
+      `netbox.shadowman.dev` attempt, which both use it; `aap.shadowman.dev` itself is on a
+      separate `Infrastructure` network (core platform vs. lab/demo VMs).
+- [x] Hostname: **`netbox2.shadowman.dev`** — chose agnostic over project-branded (not
+      `netlab-netbox`), and avoids the collision with the dormant `netbox.shadowman.dev`.
+      Deliberately not "final" — plan is to reclaim the plain `netbox` name later once the old
+      dormant VM's fate is decided, via: vSphere object rename (trivial), a guest-level
+      `hostnamectl set-hostname` + any hostname references in NetBox's own config (small
+      follow-up, not automatic), and a DNS record repoint.
+- [x] Confirmed `netbox2.shadowman.dev` is free. Took some digging: `dig` returned the same IP
+      (`209.235.187.165`) for this name, a known-real host, AND a deliberately made-up name —
+      turned out `dig` was hitting public DNS, which has a wildcard/catch-all for the publicly
+      registered `shadowman.dev` domain, unrelated to the internal zone. `ping` uses the correct
+      VPN-aware resolver (verified: `ping containerlab.shadowman.dev` correctly resolved to its
+      real internal IP `172.16.2.130` and got a reply) — its "cannot resolve" for `netbox2` is the
+      trustworthy, genuine answer.
+- [x] **Done.** VM provisioned: cloned from `RHEL9_ShadowMan` (vsanDatastore, LAN02, folder
+      `/Shadowman-DC/vm/Lab virtual machine/`), DHCP-assigned `172.16.2.159`. Tagged to match
+      `containerlab.shadowman.dev`'s convention (`ansible_managed`/`ramzi@shadowman.dev`/`RHEL`/
+      `prod`) so the `VMWare Production` dynamic inventory source would actually pick it up (its
+      filter requires the `ansible_managed` tag — initially missing, which is why it wasn't
+      appearing after sync). Ran job template **"Initial Config Multi"** (id=451, the shared
+      lab's standard "join IdM/Satellite/etc." utility) against it — joined to IdM, SSH via IdM
+      credentials confirmed working, and DNS (`netbox2.shadowman.dev` → `172.16.2.159`) appears
+      auto-registered as a side effect of IdM enrollment, no manual DNS step needed. (Turned out
+      to be a stale local macOS DNS cache, not real propagation delay — fixed with
+      `dscacheutil -flushcache; killall -HUP mDNSResponder`.)
+- [x] Noted in passing: other VMs in this vCenter suggest the shared AAP's own components —
+      `aapcontroller1`/`aapcontroller2`/`aapdb`/`aapeda`/`aapreport`, plus `aappah.shadowman.dev`
+      (likely a Private Automation Hub — relevant to the EE/registry question below). A separate
+      `tower1`/`tower2`/`towerdb`/`towereda`/`towerpah` set also exists — unclear if that's a
+      second/legacy AAP deployment or something else; worth asking about if it becomes relevant.
 
 Shared AAP (2.7):
-- [ ] Base URL, the Organization/Team `aap_bootstrap.py` should create objects under.
-- [ ] Confirm execution environment / private registry story — AWS setup pushes a custom
-      `netlab-ee` to a hub registry (`hub_push` credential); does the shared AAP have an
-      equivalent, or does this need a different EE distribution method?
-- [ ] Git project setup: same public repo (`ramzihusein/netlab-automation`), new branch, or a
-      subdirectory — and whether the shared AAP auto-syncs projects on push or needs a manual sync.
+- [x] Base URL: `aap.shadowman.dev`, confirmed AAP 2.7 (browser UI), Controller 4.8.14, EDA
+      1.3.15, Hub 4.12.12 — so there's an Automation Hub, relevant to the EE/registry question
+      below. (`aaplightspeed.shadowman.dev:8448` — guessed earlier from the VM naming pattern —
+      was wrong; that's where the now-dead claude.ai MCP connector lived, unrelated to AAP itself.)
+- [x] Org: **Networking** (id=2) — established convention here: holds both shared "SSP
+      Networking/F5/Citrix" projects and individual SAs' personal projects (dgreen, ccalderon,
+      LJ). User already has a project there (`vxlan demo`, `github.com/ramzihusein/vxlandemo.git`)
+      — same shape fits netlab. Team: likely **Network Ops** (id=14, already exists in this org,
+      matching the name `aap_bootstrap.py`'s `rbac()` already expects) — reuse rather than create
+      a new team, pending confirmation it's the right one to use (not necessarily "owned" by the
+      user).
+- [x] EE/registry: confirmed real — Automation Hub is active, other SAs push custom EEs there as
+      `aap.shadowman.dev/<topic>ee:<timestamp>`. Initially hit a wall pulling the existing
+      "Automation Hub Shadowman Network EE" (`networkee`) image to inspect it — raw registry pulls
+      kept truncating at ~96MB (server-side cap). **Fixed by using Docker Desktop instead of
+      podman** (podman is a dead end on this Intel Mac — Homebrew's current formula requires
+      arm64) — a full `docker pull` worked fine.
+      - Collections confirmed present in `networkee`: `arista.eos`, `cisco.ios`,
+        `ansible.netcommon`, `netbox.netbox` (3.24.0, satisfies netlab's `>=3.19.0`), plus
+        `pynetbox` (7.9.0, the Python package netbox.netbox modules need). `ansible.posix` is
+        missing, but only used by Linux-fleet playbooks that are out of scope here anyway.
+      - **Gap found, then resolved**: `servicenow.itsm` is not in `networkee`, and
+        `servicenow_sync_network.yml`/`itsm_self_heal_incident.yml` (both in scope) need it
+        directly. Initially assumed this meant building netlab's own EE — wrong assumption: AAP
+        job templates each set their own `execution_environment` independently (confirmed —
+        `aap_bootstrap.py`'s `job_templates()` already does this on AWS, passing both a base
+        `ee_id` and `netlab_ee_id` for different JTs). Checked the Hub's own
+        `ee-supported-rhel9:latest`: it has `servicenow.itsm` (2.16.0) built in, and neither ITSM
+        playbook touches `netbox.netbox`/network modules directly (NetBox data comes through the
+        dynamic inventory, a separate concern) — so the base EE alone covers them.
+      - **Final EE decision, no new build needed**: network JTs (Configure Devices, Deploy Lab
+        checks, VLAN workflow, drift/remediate) use existing **"Automation Hub Shadowman Network
+        EE"**; ITSM JTs (Sync Network Devices to CMDB, Self-Heal Incident) use existing **"Hub
+        Default execution environment"**. Both already exist on this AAP — nothing to push.
+- [x] Git project setup: new Project in the Networking org, pointing at
+      `github.com/ramzihusein/netlab-automation`, branch `shared-lab` — matches the existing
+      personal-project convention in this org.
+- [x] Sync mode: **manual trigger, not auto-sync on push**. Decision: the project won't change
+      often, and multiple people unfamiliar with it will run demos — auto-sync risks a demo
+      breaking mid-run from an unrelated push landing at the wrong moment. Matches the existing
+      AWS convention of treating project sync as a deliberate step (`CLAUDE.local.md`: "after
+      pushing playbook changes, force a project sync — the 60s cache can run stale code").
 
 Shared ServiceNow instance:
-- [ ] Instance URL (`https://devNNNNN.service-now.com` or corporate instance).
-- [ ] An API user/credential for the integration (today: a Machine identity with `itil` +
-      `cmdb_inst_admin` roles) — confirm what role you can get there, since it drives whether
-      CMDB sync and incident creation both work or only one does.
+- [x] Instance URL: `ven07619.service-now.com` (note the `ven` prefix, unlike the personal PDI's
+      `dev` prefix — a different instance class, not a typo).
+- [x] **No new credential needed.** Existing credential "ServiceNow ITSM Credential" (id=70,
+      type "ServiceNow ITSM Credential", org Infrastructure) already points at
+      `https://ven07619.service-now.com/`, username `ansible` — exactly matches. Confirmed
+      already reused cross-org (Networking-org JTs `dgreen-close-change-request` etc. already
+      attach it), so netlab's ITSM JTs can do the same. Its actual role/permissions aren't
+      directly visible via the API, but it's used broadly across ~60 existing JTs for CMDB and
+      change-request operations — reasonable to infer it already covers what netlab needs.
 - [ ] Whether `change_request`/`incident` need an assignment group set on every state change like
-      on the personal PDI (shared SNOW setups can differ here — worth checking rather than
-      assuming).
+      on the personal PDI — still worth a quick check against this instance specifically once
+      netlab's ITSM JTs are built, since this is playbook-level behavior, not credential config.
 
 Shared Mattermost:
-- [ ] URL as AAP reaches it (internal vs. external hostname, like `chat-int` vs `chat` on AWS).
-- [ ] Team/channel to post self-heal status into (today: team `netlab`, channel `netlab-ops`) —
-      use existing or create a new channel.
-- [ ] A bot account/token (or incoming webhook) for AAP to post as, rather than generating new
-      admin/aap passwords like the from-scratch install does.
+- [x] URL: `https://cicd.shadowman.dev:8065`, team `ansible` (not `netlab` like AWS). Internal
+      reachability already confirmed fine (components reach each other without VPN).
+- [x] **No new bot token needed.** Existing credential type "Mattermost API Key" (id=136,
+      "Mattermost Shadowman", org Infrastructure) is already reused cross-org (e.g. the `Cloud`
+      org's "Send to AI-Display AI Response" JT uses it, with `extra_vars: mattermost_url:
+      https://cicd.shadowman.dev:8065` — matches exactly) — netlab can attach the same credential.
+- [x] Channel created: **Network Ops** (team `ansible`, `cicd.shadowman.dev`) — nicely matches
+      the AAP "Network Ops" team name too, consistent naming across both.
 
 ## Access notes
 
-- `containerlab.shadowman.dev` and some other shared-lab components require being on the VPN to
-  reach at all. Since I have no network access into that environment anyway (you run everything),
-  this mainly means: make sure VPN is connected before running any command I hand you against
-  these hosts, and double-check whether the shared AAP/NetBox/ServiceNow/Mattermost endpoints need
-  it too (worth confirming per-component rather than assuming they all do or don't).
+- [x] VPN model clarified: it's for *external/user* access to components without public
+      addresses — all components reach each other internally without VPN regardless. Resolves
+      the open question about whether AAP's execution environment can reach Mattermost (it can —
+      internal path, no VPN involved) and means the new NetBox VM will be reachable by AAP the
+      same way once deployed, wherever it lands on that internal network.
+  - `containerlab.shadowman.dev` itself still needs VPN for *you* to reach it directly (SSH,
+    vCenter work) — that's unchanged, just a "your laptop" concern, not a component-to-component
+    one.
+  - Doesn't change the mgmt-bridge finding above: that's a separate, host-local podman network
+    that isn't part of the routed internal network at all (not even for AAP) — the NAT'd
+    `ssh_port` workaround stays necessary regardless of this VPN clarification.
 
 ## Next step
 Once you've gathered the above, I'll scaffold `vars/netlab-shared-lab.yml` with real values, add

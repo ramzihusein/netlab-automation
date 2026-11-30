@@ -26,8 +26,13 @@
 
   tasks:
 
-    - name: Install Docker
+    - name: Install Docker (Debian/Ubuntu)
       ansible.builtin.include_tasks: tasks/docker.yml
+      when: ansible_facts['os_family'] == 'Debian'
+
+    - name: Install Docker (RHEL)
+      ansible.builtin.include_tasks: tasks/docker_rhel.yml
+      when: ansible_facts['os_family'] == 'RedHat'
 
     - name: Fetch netbox-docker
       ansible.builtin.git:
