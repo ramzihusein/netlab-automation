@@ -232,7 +232,7 @@
         data:
           name: clab_ssh_port
           type: integer
-          content_types: [dcim.device]
+          object_types: [dcim.device]
           label: "containerlab SSH port"
           description: "Host port publishing this device's SSH, when the mgmt bridge isn't routed (unset on AWS)."
       when: nodes | selectattr('ssh_port', 'defined') | list | length > 0
