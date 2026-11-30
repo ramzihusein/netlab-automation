@@ -205,6 +205,20 @@
         status_code: 201
       when: server_range.json.count == 0
 
+    # Unused on AWS (mgmt bridge is routed into the VPC, devices reached by
+    # mgmt IP directly) — only created at all when an active node declares
+    # ssh_port (vars/netlab-shared-lab.yml), so AWS's NetBox stays untouched.
+    # inventories/*.yml's compose turns this field into ansible_host/port.
+    - name: Custom field — SSH port, for environments reached via a NAT'd host port
+      netbox.netbox.netbox_custom_field:
+        data:
+          name: clab_ssh_port
+          type: integer
+          content_types: [dcim.device]
+          label: "containerlab SSH port"
+          description: "Host port publishing this device's SSH, when the mgmt bridge isn't routed (unset on AWS)."
+      when: nodes | selectattr('ssh_port', 'defined') | list | length > 0
+
     - name: Network devices
       netbox.netbox.netbox_device:
         data:
@@ -216,6 +230,10 @@
           status: active
           comments: "containerlab kind {{ item.kind }}"
           tags: ["{{ netlab_tag }}"]
+          # Omit the key entirely when unset: AWS devices have no ssh_port
+          # and AWS's NetBox never gets the custom field created above, so
+          # sending the key there (even as null) would 400.
+          custom_fields: "{{ {'clab_ssh_port': item.ssh_port} if item.ssh_port is defined else {} }}"
       loop: "{{ nodes }}"
       loop_control:
         label: "{{ item.name }}"

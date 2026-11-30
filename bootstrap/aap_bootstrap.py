@@ -382,7 +382,12 @@ def project(org_id):
     return proj
 
 
-def inventories(org_id, proj, aws_id, nb_cred):
+def inventories(org_id, proj, aws_id, nb_cred, devices_source_path="inventories/netbox.yml"):
+    # devices_source_path: override for environments whose NetBox inventory
+    # needs different compose logic (e.g. inventories/netbox-shared-lab.yml,
+    # where the mgmt bridge isn't routed and devices are reached by a NAT'd
+    # host port instead of their mgmt IP directly). Default is AWS's path,
+    # unchanged.
     print("Inventories")
     infra, _ = ensure(f"{C}/inventories/", "NetLab Infra", {
         "organization": org_id, "description": "NetLab EC2 hosts (lab host, NetBox) by tag Role"})
@@ -402,7 +407,7 @@ def inventories(org_id, proj, aws_id, nb_cred):
         "organization": org_id, "description": "Lab network devices from NetBox (tag netlab)"})
     ensure(f"{C}/inventory_sources/", "NetBox", {
         "inventory": devices["id"], "source": "scm", "source_project": proj["id"],
-        "source_path": "inventories/netbox.yml", "credential": nb_cred["id"],
+        "source_path": devices_source_path, "credential": nb_cred["id"],
         "overwrite": True, "overwrite_vars": True, "update_on_launch": True, "update_cache_timeout": 0,
     }, inventory=devices["id"])
     return infra, devices

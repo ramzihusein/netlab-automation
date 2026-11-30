@@ -5,3 +5,4 @@ __pycache__/
 *.qcow2
 *.iol
 *.bin
+.DS_Store

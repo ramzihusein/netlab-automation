@@ -1,0 +1,26 @@
+---
+# AAP inventory source "NetBox" for the shared VMware lab environment — a
+# copy of inventories/netbox.yml, not an edit of it: AWS's "Configure
+# Devices" etc. keep pointing at netbox.yml unchanged.
+#
+# Only difference: this lab's mgmt bridge isn't routed from outside the
+# containerlab host (confirmed: a direct connect to a neighboring lab's mgmt
+# IP hung; only its published host port worked). Every device publishes its
+# own SSH port instead (vars/netlab-shared-lab.yml's ssh_port, written to
+# NetBox as the custom field clab_ssh_port by 05_populate_netbox.yml) — the
+# compose block below turns that into ansible_host/ansible_port so
+# configure_network.yml and friends need no changes themselves.
+plugin: netbox.netbox.nb_inventory
+validate_certs: false
+config_context: true
+interfaces: true
+virtual_chassis_name: false
+device_query_filters:
+  - tag: netlab
+group_by:
+  - platforms
+compose:
+  ansible_host: "'containerlab.shadowman.dev'"
+  ansible_port: "custom_fields.clab_ssh_port"
+# ansible_connection / ansible_network_os are set in configure_network.yml's
+# group_vars (platforms_eos.yml / platforms_ios.yml) — unchanged from netbox.yml.

@@ -1,0 +1,181 @@
+---
+# Shared settings for NetLab playbooks when targeting the shared solutions-architect lab
+# (VMware/podman, AAP 2.7) instead of the user's personal AWS environment.
+# See docs/shared-lab-plan.md for the full migration plan and open discovery items.
+# This file is a parallel of vars/netlab.yml, not a replacement — job templates for this
+# environment point here instead.
+
+netlab_tag: netlab
+dns_zone: shadowman.dev  # TODO confirm: is this the right zone for AAP/NetBox/etc in this lab?
+
+# ---------------------------------------------------------------------------
+# No AWS here: no aws_region, no aws_prefixes/server_ip_range CIDR-reservation
+# dance. NetBox is still the source of truth for IPs; there's just no AWS
+# subnet to reserve them in.
+# TODO: server_ip_range for demo Linux/Windows hosts isn't needed at all —
+# the Linux/Windows fleet is out of scope for this environment (network core
+# + ITSM self-heal only, see docs/shared-lab-plan.md).
+# ---------------------------------------------------------------------------
+
+# ---------------------------------------------------------------------------
+# Containerlab management network
+# The shared containerlab host (containerlab.shadowman.dev) already runs
+# another lab ("spineleaf") on 172.20.20.0/24 — moved to .21.0/24 to avoid
+# any ambiguity from two labs sharing a CIDR on one host, even though they're
+# on separate bridges/namespaces. See docs/shared-lab-plan.md discovery
+# checklist for the reasoning.
+# TODO: confirm resource headroom on the host for 4 more network nodes + 2
+# Linux test hosts, and whether this mgmt network needs to be reachable over
+# the VPN like the AWS one is reachable from the VPC (access notes in the
+# plan doc — some shared-lab components need VPN; confirm this one does too).
+# ---------------------------------------------------------------------------
+lab_name: netlab
+lab_mgmt_network: netlab-mgmt
+lab_mgmt_bridge: br-netlab
+lab_mgmt_subnet: 172.20.21.0/24
+lab_mgmt_gateway: 172.20.21.1
+lab_mgmt_prefixlen: 24
+
+lab_dir: /opt/netlab
+lab_image_dir: /opt/netlab/images
+lab_state_file: /opt/netlab/images.json
+lab_topology_file: /opt/netlab/topology.clab.yml
+
+lab_device_username: admin
+
+# ---------------------------------------------------------------------------
+# Supported containerlab kinds. The AWS environment actually runs ios-spine2/
+# ios-leaf2 as cisco_c8000v (no IOL image was ever built there — c8000v was
+# the working image, with KVM available) — corrected from an earlier wrong
+# guess that IOL was in play. The shared host already has both kinds this
+# topology needs, pulled via GitLab registry for its own "spineleaf" lab:
+# arista_ceos (healthy) and cisco_c8000v (healthy). Reusing the existing
+# pulled tags directly rather than pulling/retagging separate copies.
+# TODO: confirm the exact image: lines below once on the host (names here
+# are taken from `containerlab inspect --all` output, worth double-checking
+# with `podman images` before first deploy).
+# ---------------------------------------------------------------------------
+os_kinds:
+  arista_ceos:
+    os: eos
+    image: localhost/ceosimage:4.36.2F
+    manufacturer: Arista
+    device_type: cEOS-lab
+    mgmt_iface: Management0
+    iface_prefix: Ethernet
+    iface_offset: 0
+  cisco_c8000v:
+    os: ios
+    image: registry.gitlab.com/redhatautomation/cat8:17.13.01a
+    manufacturer: Cisco
+    device_type: Catalyst 8000V
+    mgmt_iface: GigabitEthernet1
+    iface_prefix: GigabitEthernet
+    iface_offset: 1
+
+# ---------------------------------------------------------------------------
+# Seed topology — same spine/leaf fabric as the AWS environment, just on the
+# new mgmt subnet. Loopbacks/ASNs/links unchanged (no collision risk: these
+# are internal to this lab's containers, not shared with "spineleaf").
+#
+# ssh_port: the mgmt bridge (172.20.21.0/24) is NOT routed from outside this
+# host (confirmed: a direct connect to a "spineleaf" node's mgmt IP hung,
+# only its published host port worked) — unlike AWS, where the bridge is
+# routed into the VPC. Each device here needs its own published host port
+# instead; picked 2221-2224 to stay clear of "spineleaf"'s 2121-2124.
+# inventories/netbox-shared-lab.yml's compose block turns this into
+# ansible_host/ansible_port for every playbook, so configure_network.yml
+# etc. need no changes themselves.
+# ---------------------------------------------------------------------------
+lab_nodes:
+  - name: eos-spine1
+    os: eos
+    role: spine
+    mgmt_ip: 172.20.21.11
+    loopback: 192.168.255.1/32
+    asn: 65000
+    ssh_port: 2221
+  - name: ios-spine2
+    os: ios
+    role: spine
+    mgmt_ip: 172.20.21.12
+    loopback: 192.168.255.2/32
+    asn: 65000
+    ssh_port: 2222
+  - name: eos-leaf1
+    os: eos
+    role: leaf
+    mgmt_ip: 172.20.21.21
+    loopback: 192.168.255.11/32
+    asn: 65101
+    ssh_port: 2223
+  - name: ios-leaf2
+    os: ios
+    role: leaf
+    mgmt_ip: 172.20.21.22
+    loopback: 192.168.255.12/32
+    asn: 65102
+    ssh_port: 2224
+
+lab_links:
+  - {a: eos-spine1, a_port: 1, a_ip: 192.168.254.0/31, b: eos-leaf1, b_port: 1, b_ip: 192.168.254.1/31}
+  - {a: eos-spine1, a_port: 2, a_ip: 192.168.254.2/31, b: ios-leaf2, b_port: 1, b_ip: 192.168.254.3/31}
+  - {a: ios-spine2, a_port: 1, a_ip: 192.168.254.4/31, b: eos-leaf1, b_port: 2, b_ip: 192.168.254.5/31}
+  - {a: ios-spine2, a_port: 2, a_ip: 192.168.254.6/31, b: ios-leaf2, b_port: 2, b_ip: 192.168.254.7/31}
+
+lab_vlans:
+  - {vid: 10, name: WEB, leaf: eos-leaf1, gateway: 172.16.10.1/24}
+  - {vid: 20, name: APP, leaf: eos-leaf1, gateway: 172.16.20.1/24}
+  - {vid: 30, name: DB, leaf: ios-leaf2, gateway: 172.16.30.1/24}
+  - {vid: 40, name: BACKUP, leaf: ios-leaf2, gateway: 172.16.40.1/24}
+
+lab_host_image: ghcr.io/hellt/network-multitool:latest
+lab_hosts:
+  - {name: host1, leaf: eos-leaf1, leaf_port: 3, vid: 10, ip: 172.16.10.10/24, mgmt_ip: 172.20.21.101}
+  - {name: host2, leaf: ios-leaf2, leaf_port: 3, vid: 30, ip: 172.16.30.10/24, mgmt_ip: 172.20.21.102}
+
+# ---------------------------------------------------------------------------
+# Policy seeded into NetBox config contexts — unchanged from the AWS
+# environment except syslog_hosts, which should point at this lab's own
+# mgmt gateway (self-heal path: device syslog -> this host -> EDA).
+# TODO: ntp_servers/name_servers/domain_name likely need shared-lab-specific
+# values instead of the AWS ones below (169.254.169.123 is AWS's NTP, not
+# usable here).
+# ---------------------------------------------------------------------------
+lab_config_contexts:
+  - name: NetLab - Global services
+    weight: 1000
+    description: NTP, DNS, syslog, SNMP and login banner for every NetLab device
+    data:
+      ntp_servers: []  # TODO
+      name_servers: []  # TODO
+      domain_name: netlab.shadowman.dev  # TODO confirm
+      syslog_hosts: [172.20.21.1]
+      snmp_ro_community: netlab-ro
+      banner: >-
+        Authorized access only. This device is managed by Red Hat Ansible
+        Automation Platform from NetBox; manual changes will be overwritten.
+  - name: NetLab - Security policy
+    weight: 1000
+    description: ACLs, and which NetBox interface tag binds each one
+    data:
+      acls:
+        - name: SERVERS-IN
+          entries:
+            - {seq: 10, action: permit, protocol: icmp, src: any, dst: any}
+            - {seq: 20, action: permit, protocol: tcp, src: any, dst: any, dst_port: 22}
+            - {seq: 30, action: permit, protocol: tcp, src: any, dst: any, dst_port: 443}
+            - {seq: 40, action: deny, protocol: tcp, src: any, dst: any, dst_port: 23, log: true}
+            - {seq: 50, action: permit, protocol: ip, src: any, dst: any}
+        - name: MGMT-ALLOWED
+          entries:
+            - {seq: 10, action: permit, protocol: ip, src: 172.20.21.0/24, dst: any}  # TODO: add the VPN/office CIDR that needs mgmt access
+            - {seq: 20, action: deny, protocol: ip, src: any, dst: any, log: true}
+      acl_bindings:
+        - {tag: acl-servers-in, acl: SERVERS-IN, direction: in}
+  - name: NetLab - Routing
+    weight: 1000
+    description: Fabric-wide BGP settings (sessions are BGP plugin objects)
+    data:
+      bgp:
+        maximum_paths: 4

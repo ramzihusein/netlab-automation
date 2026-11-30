@@ -23,6 +23,12 @@ topology:
     {{ n.name }}:
       kind: {{ n.kind }}
       mgmt-ipv4: {{ n.mgmt_ip }}
+{% if n.ssh_port is defined %}
+      # Mgmt bridge isn't routed from outside this host; publish SSH on a
+      # host port instead (see vars/netlab-shared-lab.yml).
+      ports:
+        - {{ n.ssh_port }}:22
+{% endif %}
       labels:
         role: {{ n.role }}
 {% endfor %}
