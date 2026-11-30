@@ -202,21 +202,26 @@
     # netbox.netbox has no module for IP ranges. Only relevant where there's a
     # Linux/Windows demo fleet to allocate server IPs for (server_ip_range is
     # AWS-only - out of scope for environments without that fleet).
-    - name: Look for the demo servers' address range
-      ansible.builtin.uri:
-        url: "{{ netbox_url }}/api/ipam/ip-ranges/?start_address={{ server_ip_range.start_address | ansible.utils.ipaddr('address') }}"
-      register: server_range
-      when: server_ip_range is defined
+    # A block-level when, not a per-task "x is defined and ..." - Ansible's
+    # "and" doesn't reliably short-circuit, so referencing server_range.json
+    # in the same expression that checks server_ip_range is defined still
+    # blows up when the first task never ran (confirmed: it does, in
+    # practice). A block ensures the second task's condition is never even
+    # considered unless server_ip_range was defined in the first place.
+    - block:
+        - name: Look for the demo servers' address range
+          ansible.builtin.uri:
+            url: "{{ netbox_url }}/api/ipam/ip-ranges/?start_address={{ server_ip_range.start_address | ansible.utils.ipaddr('address') }}"
+          register: server_range
 
-    - name: Address range for the demo servers
-      ansible.builtin.uri:
-        url: "{{ netbox_url }}/api/ipam/ip-ranges/"
-        method: POST
-        body: "{{ server_ip_range | combine({'status': 'active', 'tags': [{'slug': netlab_tag}]}) }}"
-        status_code: 201
-      # short-circuits before touching server_range, which is only registered
-      # (by the task above) when server_ip_range is defined in the first place
-      when: server_ip_range is defined and server_range.json.count == 0
+        - name: Address range for the demo servers
+          ansible.builtin.uri:
+            url: "{{ netbox_url }}/api/ipam/ip-ranges/"
+            method: POST
+            body: "{{ server_ip_range | combine({'status': 'active', 'tags': [{'slug': netlab_tag}]}) }}"
+            status_code: 201
+          when: server_range.json.count == 0
+      when: server_ip_range is defined
       when: server_range.json.count == 0
 
     # Unused on AWS (mgmt bridge is routed into the VPC, devices reached by
