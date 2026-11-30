@@ -15,8 +15,10 @@
   hosts: role_labhost
   gather_facts: false
 
+  # netlab_vars_file: override for environments other than AWS (e.g.
+  # "netlab-shared-lab.yml") — default preserves AWS's exact current behavior.
   vars_files:
-    - ../vars/netlab.yml
+    - "../vars/{{ netlab_vars_file | default('netlab.yml') }}"
 
   tasks:
     - name: Load lab image state
@@ -29,13 +31,15 @@
   gather_facts: false
 
   vars_files:
-    - ../vars/netlab.yml
+    - "../vars/{{ netlab_vars_file | default('netlab.yml') }}"
 
   vars:
     nodes: "{{ hostvars[groups['role_labhost'][0]].lab_active_nodes }}"
     links: "{{ hostvars[groups['role_labhost'][0]].lab_active_links }}"
     kind_of: "{{ dict(nodes | map(attribute='name') | zip(nodes | map(attribute='kind'))) }}"
-    site_slug: netlab-aws
+    # netlab_site_slug: override alongside netlab_vars_file, so this
+    # environment's NetBox objects land under their own site, not AWS's.
+    site_slug: "{{ netlab_site_slug | default('netlab-aws') }}"
     kinds: "{{ nodes | map(attribute='kind') | unique | map('extract', os_kinds) | list }}"
     platform_names: {eos: Arista EOS, ios: Cisco IOS}
     lookup_args: {api_endpoint: "{{ netbox_url }}", token: "{{ netbox_token }}", validate_certs: false, raw_data: true}
