@@ -222,7 +222,6 @@
             status_code: 201
           when: server_range.json.count == 0
       when: server_ip_range is defined
-      when: server_range.json.count == 0
 
     # Unused on AWS (mgmt bridge is routed into the VPC, devices reached by
     # mgmt IP directly) — only created at all when an active node declares
