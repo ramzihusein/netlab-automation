@@ -362,12 +362,58 @@ fixing it: `configure_network.yml` reads config context as a host variable cache
 sync time**, not fetched live — editing the config context in NetBox's UI needed a fresh
 inventory sync before the next JT run would see the new values, not just a playbook rerun.
 
+## Progress: EDA event path working end-to-end
+
+NetBox change → EDA → AAP job launch confirmed live: editing a device's description in NetBox's
+UI (as a real user, not `aap`) triggered job 146466 with
+`extra_vars: {"changed_device": "eos-leaf1", ...}` and the full `ansible_eda` event context
+attached — exactly as designed. Built:
+
+- **EDA project** "Netbox Rulebooks" (org Networking) pointing at this repo, branch `shared-lab`.
+  **Gotcha**: it was created with `scm_branch` left blank, silently defaulting to `main` and
+  pinning to the exact commit `main` was at before this whole session started — syncing it
+  endlessly would never have picked up any of our work. Had to explicitly set the branch field.
+- **EDA credential** "NetLab NetBox Webhook" (Token Event Stream type) — a token we generated,
+  which NetBox sends back as its webhook's `Authorization` header.
+- **Reused** the existing "Ansible Automation Platform" EDA credential (id=28, service account
+  `eda`) rather than creating a new one — confirmed already shared/reused across 30+ activations
+  from many different people, same cross-org-reuse pattern as the ServiceNow/Mattermost
+  credentials found earlier.
+- **Event stream** "Netbox Webhook", using that credential.
+- **`rulebooks/netbox_events.yml` parametrized**: every `run_job_template` action hardcoded
+  `organization: Default` / `name: NetLab - Configure Devices` — this file is shared with AWS's
+  own existing EDA activation, so hardcoding shared-lab's values directly would silently break
+  anything that merges this branch back to `main` later (not an immediate break today, since the
+  two environments' EDA projects point at different branches — but unsafe for the eventual
+  merge). Added `netlab_jt_name`/`netlab_jt_org` with AWS-preserving defaults, set as this
+  activation's own extra vars.
+- **Activation** "NetLab NetBox Changes", mapped to the event stream, using the reused AAP
+  credential. Needed recreating (not just restarting) after the rulebook fix — event-stream
+  activations carry the rulebook hash in their source mapping, which a plain restart didn't
+  refresh but a full recreate did.
+- **In NetBox directly**: a webhook ("NetLab events") pointing at the event stream's URL with
+  the generated token as its `Authorization` header, plus an Event Rule binding it to
+  device/interface/IP/VLAN/ASN/BGP-session/config-context changes — created by hand rather than
+  via `07_configure_netbox_webhook.yml` (that playbook's only real value is AWS's direct/aws
+  path-switching logic, which doesn't apply here; still fixed its `vars_files` hardcoding anyway
+  since it's a one-line change).
+- **RBAC gap found**: the shared `eda` service account has zero team memberships — every job
+  template it can launch elsewhere was granted access individually, object by object, not via
+  any team. Had to explicitly grant it Execute on "Configure Containerlab from Netbox" before the
+  activation could launch it (surfaced as a misleading "job template ... does not exist" error,
+  not a permissions error — AAP doesn't reveal objects a user can't see).
+- `ntp_servers`/`name_servers` fix (NTP config push) exposed a device field change along the way:
+  NetBox's Site description now shows `"containerlab on EC2 ()"` with an empty region — cosmetic
+  only, from `aws_region`'s `default('')` fallback; worth a `netlab_site_description` override
+  later if it's ever worth tidying, not urgent.
+
 ## Next step
 
-Network core is now fully working end-to-end: NetBox populated, containerlab topology live,
-devices configured from NetBox. The `--network-only` flag in `aap_bootstrap.py` is still
-unbuilt — still useful eventually for a clean, repeatable bootstrap from scratch, but everything
-so far has been done by hand-building individual JTs, which has also been the thing that
-surfaced every real bug along the way (none of them were visible from just reading the code).
-Remaining pieces: the EDA event path (NetBox → AAP → Configure Devices, triggered by changes),
-and the VLAN/drift workflows (WF 44 / WF 49 equivalents).
+Network core, device config push, and the EDA event path are all working end-to-end now. The
+`--network-only` flag in `aap_bootstrap.py` is still unbuilt — still useful eventually for a
+clean, repeatable bootstrap from scratch, but everything so far has been done by hand-building
+individual objects, which has also been the thing that surfaced every real bug and gotcha along
+the way (none of them were visible from just reading the code). Remaining piece: the VLAN/drift
+workflows (WF 44 / WF 49 equivalents). Self-heal (device syslog → EDA → incident) is explicitly
+out of reach until the NAT'd-port / syslog-source question for this environment is revisited —
+not yet looked at.
