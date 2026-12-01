@@ -18,6 +18,20 @@ netlab_container_runtime: podman
 # inventories/netbox-shared-lab.yml's compose block, same workaround).
 lab_external_host: containerlab.shadowman.dev
 
+# Shared lab's Splunk instance, confirmed working config syntax via the
+# "spineleaf" owner (same host, different ports so dashboards built around
+# their existing 5514-5517 inputs don't see our devices too). Read by
+# base_services' eos_syslog.yml.j2 / ios_syslog.yml.j2 templates - undefined
+# on AWS (vars/netlab.yml), so those devices' logging config is unaffected.
+# Still unconfirmed as of 2026-11-30: whether 172.20.21.0/24 (this lab_mgmt_subnet)
+# can actually reach 172.16.2.101 at all - ping/nc both failed in testing,
+# unlike spineleaf's 172.20.20.0/24, which reportedly works. See
+# docs/shared-lab-plan.md's "Side investigation" section.
+splunk_syslog:
+  host: 172.16.2.101
+  eos_port: 5518
+  ios_port: 5519
+
 # ---------------------------------------------------------------------------
 # No AWS here: no aws_region, no aws_prefixes/server_ip_range CIDR-reservation
 # dance. NetBox is still the source of truth for IPs; there's just no AWS

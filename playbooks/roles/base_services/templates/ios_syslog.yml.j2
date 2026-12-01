@@ -5,4 +5,13 @@ hosts:
     vrf: {{ mgmt_vrf }}
 {% endif %}
 {% endfor %}
+{% if splunk_syslog is defined %}
+  - hostname: {{ splunk_syslog.host }}
+{% if mgmt_vrf is defined %}
+    vrf: {{ mgmt_vrf }}
+{% endif %}
+    transport:
+      tcp:
+        port: {{ splunk_syslog.ios_port }}
+{% endif %}
 trap: informational

@@ -2,3 +2,12 @@ hosts:
 {% for server in netbox_policy.syslog_hosts | default([]) %}
   - name: {{ server }}
 {% endfor %}
+{% if splunk_syslog is defined %}
+  - name: {{ splunk_syslog.host }}
+    port: {{ splunk_syslog.eos_port }}
+    protocol: tcp
+{% endif %}
+{% if splunk_syslog is defined %}
+format:
+  hostname: fqdn
+{% endif %}
