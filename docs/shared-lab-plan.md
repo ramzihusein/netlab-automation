@@ -407,6 +407,24 @@ attached — exactly as designed. Built:
   only, from `aws_region`'s `default('')` fallback; worth a `netlab_site_description` override
   later if it's ever worth tidying, not urgent.
 
+## Side investigation (paused): device syslog to Splunk
+
+Not part of the original plan — came up noticing the "spineleaf" owner apparently has their
+devices' logs in this shared lab's Splunk instance. Set up two new dedicated TCP inputs (`5518`
+arista_switch_log, `5519` cisco:ios, separate from spineleaf's existing `5514`-`5517` so nothing
+gets mixed into their dashboards), but hit a real blocker: devices on the `172.20.21.0/24` mgmt
+bridge can reach the public internet fine (`ping 8.8.8.8` works) but get 100% packet loss / TCP
+timeouts reaching Splunk directly at `172.16.2.101` (an internal LAN02 host, same subnet as
+`containerlab.shadowman.dev` itself). Checked this host's own `firewalld`/`iptables` for a
+per-subnet rule that might explain spineleaf's subnet (`172.20.20.0/24`) working where ours
+doesn't — found nothing (firewalld's active zone only has spineleaf's 4 inbound ports open,
+`masquerade: no`, no rich rules or source-based entries for either subnet at all). So either the
+block is enforced somewhere this VM's own OS can't see (vSphere port group ACL, a separate
+network firewall appliance), or — still unconfirmed — spineleaf's devices might not actually be
+the live source of those existing Splunk inputs at all. Paused here to ask the lab admin /
+verify tomorrow, rather than keep guessing. Not blocking anything else — self-heal and the
+VLAN/drift workflows don't depend on this.
+
 ## Next step
 
 Network core, device config push, and the EDA event path are all working end-to-end now. The
