@@ -11,8 +11,7 @@
 - snmp-server community {{ netbox_policy.snmp_ro_community }} ro
 {% endif %}
 {% if splunk_syslog is defined %}
-- clock timezone EST -5
-- clock summer-time EDT recurring
+- clock timezone America/New_York
 {% endif %}
 {# Logins start in privileged mode, so AAP can copy a backed-up config onto
    the device over SCP (NetLab - Restore Configs) #}
