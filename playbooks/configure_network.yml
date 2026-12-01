@@ -11,6 +11,16 @@
   hosts: all
   gather_facts: false
 
+  # netlab_vars_file: override for environments other than AWS - needed
+  # here for the first time by splunk_syslog (base_services' eos/ios_global
+  # and eos/ios_syslog templates). Everything else these templates use
+  # (netbox_policy.*) already comes from NetBox's config context via the
+  # inventory, not from a vars file, which is why this was never needed
+  # before. Undefined/default here means no vars file loads at all for
+  # AWS - unchanged from today, since it's never set anything here either.
+  vars_files:
+    - "../vars/{{ netlab_vars_file | default('netlab.yml') }}"
+
   roles:
     - netbox_scope      # which devices does this change affect?
     - base_services     # hostname, DNS, SNMP, LLDP, NTP, syslog, banner
