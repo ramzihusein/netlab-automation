@@ -32,8 +32,8 @@
         and event.payload.event in ["created", "updated"]
       action:
         run_job_template:
-          name: NetLab - Configure Devices
-          organization: Default
+          name: "{{ netlab_jt_name | default('NetLab - Configure Devices') }}"
+          organization: "{{ netlab_jt_org | default('Default') }}"
           job_args:
             extra_vars:
               changed_device: "{{ event.payload.data.name }}"
@@ -43,8 +43,8 @@
         event.payload.model == "interface"
       action:
         run_job_template:
-          name: NetLab - Configure Devices
-          organization: Default
+          name: "{{ netlab_jt_name | default('NetLab - Configure Devices') }}"
+          organization: "{{ netlab_jt_org | default('Default') }}"
           job_args:
             extra_vars:
               changed_device: "{{ event.payload.data.device.name }}"
@@ -55,8 +55,8 @@
         and event.payload.data.assigned_object_type == "dcim.interface"
       action:
         run_job_template:
-          name: NetLab - Configure Devices
-          organization: Default
+          name: "{{ netlab_jt_name | default('NetLab - Configure Devices') }}"
+          organization: "{{ netlab_jt_org | default('Default') }}"
           job_args:
             extra_vars:
               changed_device: "{{ event.payload.data.assigned_object.device.name }}"
@@ -66,8 +66,8 @@
         event.payload.model == "bgpsession"
       action:
         run_job_template:
-          name: NetLab - Configure Devices
-          organization: Default
+          name: "{{ netlab_jt_name | default('NetLab - Configure Devices') }}"
+          organization: "{{ netlab_jt_org | default('Default') }}"
           job_args:
             extra_vars:
               changed_device: "{{ event.payload.data.device.name }}"
@@ -78,5 +78,5 @@
         event.payload.model in ["configcontext", "vlan", "asn"]
       action:
         run_job_template:
-          name: NetLab - Configure Devices
-          organization: Default
+          name: "{{ netlab_jt_name | default('NetLab - Configure Devices') }}"
+          organization: "{{ netlab_jt_org | default('Default') }}"
