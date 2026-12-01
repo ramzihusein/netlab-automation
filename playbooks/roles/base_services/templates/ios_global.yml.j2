@@ -10,6 +10,10 @@
 {% if netbox_policy.snmp_ro_community is defined %}
 - snmp-server community {{ netbox_policy.snmp_ro_community }} RO
 {% endif %}
+{% if splunk_syslog is defined %}
+- clock timezone EST -5
+- clock summer-time EDT recurring
+{% endif %}
 {# Lets AAP copy a backed-up config onto the device over SCP
    (NetLab - Restore Configs); the IOS SCP server needs AAA authorization #}
 - aaa new-model
