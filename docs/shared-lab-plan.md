@@ -340,11 +340,34 @@ code actually surfaces):
   its reachability check hit `item.mgmt_ip` directly, missing the NAT'd-port treatment every
   other piece of this already had (`lab_external_host`, same vars file)
 
+## Progress: Configure Devices working
+
+New JT "Configure Containerlab from Netbox" (`playbooks/configure_network.yml`) — needed no code
+changes at all (it's purely NetBox-driven, no AWS-specific vars_files like the other two
+playbooks had). New pieces built for it:
+- A dynamic NetBox-sourced inventory ("Netbox Devices"), SCM-type pointing at
+  `inventories/netbox-shared-lab.yml` (had to type the path manually — the AAP UI's file-browser
+  dropdown for inventory sources didn't pick up the file, even after a Project sync; a plain text
+  path field worked fine). Confirmed its `compose` block works correctly on a real sync:
+  `eos-leaf1`'s `ansible_host`/`ansible_port` came back as `containerlab.shadowman.dev`/`2223`,
+  exactly as designed.
+- A new device-login credential (`admin`/`admin`, matching AWS's "NetLab Devices" equivalent —
+  nothing to reuse here, lab-specific).
+
+First run found a real data gap, not a code bug: `ntp_servers`/`name_servers` were left as empty
+TODO placeholders when `vars/netlab-shared-lab.yml` was first scaffolded, and
+`eos_ntp_global`/`ios_ntp_global` reject an empty list with `state: replaced`. Filled in with
+public values (`pool.ntp.org`, `1.1.1.1`/`8.8.8.8`) per the user's choice. Caught a second gotcha
+fixing it: `configure_network.yml` reads config context as a host variable cached at **inventory
+sync time**, not fetched live — editing the config context in NetBox's UI needed a fresh
+inventory sync before the next JT run would see the new values, not just a playbook rerun.
+
 ## Next step
 
-NetBox populated, containerlab topology live. The `--network-only` flag in `aap_bootstrap.py` is
-still unbuilt - still needed eventually for a clean, repeatable bootstrap from scratch, but
-everything so far has been done by hand-building individual JTs, which has also been the thing
-that actually surfaced every bug above - none of them were visible from just reading the code.
-Remaining network-core pieces: "Configure Devices" (push NetBox's config to the live devices),
-then the EDA event path (NetBox → AAP) and VLAN/drift workflows.
+Network core is now fully working end-to-end: NetBox populated, containerlab topology live,
+devices configured from NetBox. The `--network-only` flag in `aap_bootstrap.py` is still
+unbuilt — still useful eventually for a clean, repeatable bootstrap from scratch, but everything
+so far has been done by hand-building individual JTs, which has also been the thing that
+surfaced every real bug along the way (none of them were visible from just reading the code).
+Remaining pieces: the EDA event path (NetBox → AAP → Configure Devices, triggered by changes),
+and the VLAN/drift workflows (WF 44 / WF 49 equivalents).
