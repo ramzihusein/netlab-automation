@@ -302,12 +302,49 @@ Known, accepted gap: the playbook's second play (verifies AAP can reach NetBox) 
 silently skips. Not a real problem (we verified the same things manually, same result), but
 worth knowing if this JT's success/failure status alone is ever trusted without checking stdout.
 
+## Progress: NetBox populated, topology deployed
+
+**Populate NetBox**: succeeded (after a few real bugs found by actually running it — see below).
+Site slug for this environment: **`shadowman`** (not `netlab-*`, same "agnostic over
+project-branded" preference as `netbox2`'s naming). Device reachability verification was
+deliberately skipped on that run (expected — devices didn't exist yet), confirmed by hand later.
+
+**Deploy Lab**: fully successful, including the device-reachability play — this was the first
+live end-to-end test of the whole `ssh_port`/NAT'd-port workaround (topology template, NetBox
+custom field, inventory compose, and now this playbook's reachability check), and it worked:
+
+```
+eos-spine1 -> 172.20.21.11   ios-spine2 -> 172.20.21.12
+eos-leaf1  -> 172.20.21.21   ios-leaf2  -> 172.20.21.22
+```
+
+All reached via `lab_external_host:ssh_port` (not AWS's direct-`mgmt_ip` path), as designed.
+Confirmed non-colliding with the host's existing "spineleaf" lab throughout (separate container
+names, bridge, subnet, and NAT'd ports — see below).
+
+Bugs found and fixed by actually running `05_populate_netbox.yml` and `03_deploy_lab.yml` for
+real (none of these were caught by just reading the code, consistent with this whole exercise's
+"check before running" habit not catching everything — some things only new, never-before-run
+code actually surfaces):
+- `vars_files` hardcoded to AWS's `vars/netlab.yml` in both playbooks (`netlab_vars_file` override)
+- `aws_prefixes`, `server_ip_range`, `aws_region`, hardcoded `site_slug`/Site name - all AWS-only,
+  now guarded/overridable (`netlab_site_slug`, `netlab_site_name`, `netlab_site_description`)
+- A `when: server_ip_range is defined and server_range.json.count == 0` compound condition didn't
+  short-circuit the way Python/Jinja normally would - fixed with a `block` instead
+- A duplicate YAML `when:` key from a bad edit (silently used the wrong condition - the second
+  one YAML keeps) - caught once, fixed, validated with `yaml.safe_load` from then on
+- NetBox 4.3 renamed custom fields' `content_types` to `object_types` - first real test of the
+  `clab_ssh_port` custom field against a live NetBox surfaced this
+- `03_deploy_lab.yml`'s `containerlab deploy`/`inspect` had no `--runtime` flag (AWS uses Docker,
+  this host uses podman - `netlab_container_runtime`, now set in the shared-lab vars file) and
+  its reachability check hit `item.mgmt_ip` directly, missing the NAT'd-port treatment every
+  other piece of this already had (`lab_external_host`, same vars file)
+
 ## Next step
 
-NetBox is running but empty — next is populating it from `vars/netlab-shared-lab.yml`'s seed
-topology (`playbooks/05_populate_netbox.yml`, same JT-on-shared-AAP pattern as the install),
-then deploying the actual containerlab topology on `containerlab.shadowman.dev`. The
-`--network-only` flag in `aap_bootstrap.py` is still unbuilt — still needed eventually for a
-clean, repeatable bootstrap, but everything so far has been done by hand-building individual JTs,
-which has also been a useful way to surface gaps (the RHEL fix, the credential-reuse patterns)
-before committing to the full automated bootstrap.
+NetBox populated, containerlab topology live. The `--network-only` flag in `aap_bootstrap.py` is
+still unbuilt - still needed eventually for a clean, repeatable bootstrap from scratch, but
+everything so far has been done by hand-building individual JTs, which has also been the thing
+that actually surfaced every bug above - none of them were visible from just reading the code.
+Remaining network-core pieces: "Configure Devices" (push NetBox's config to the live devices),
+then the EDA event path (NetBox → AAP) and VLAN/drift workflows.
