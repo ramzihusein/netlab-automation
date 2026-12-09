@@ -17,6 +17,10 @@
     device sent a message. Send the full name, the same form Arista uses
     (eos-leaf1.netlab.shadowman.dev), so one host pattern covers both vendors #}
 - logging origin-id string {{ inventory_hostname }}{{ ('.' ~ netbox_policy.domain_name) if netbox_policy.domain_name is defined else '' }}
+{#  IOS stamps syslog in UTC with no zone by default; Splunk read that as EST
+    and filed our events 5 h in the future. Local time with the zone shown is
+    what the shared lab's other IOS devices send #}
+- service timestamps log datetime msec localtime show-timezone
 {% endif %}
 {# Lets AAP copy a backed-up config onto the device over SCP
    (NetLab - Restore Configs); the IOS SCP server needs AAA authorization #}
