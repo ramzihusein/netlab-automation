@@ -14,4 +14,13 @@ hosts:
       tcp:
         port: {{ splunk_syslog.ios_port }}
 {% endif %}
+{% if splunk_syslog is defined %}
+{#  IOS leaves its name out of syslog by default, so Splunk can't tell which
+    device sent a message. Send the full name, the same form Arista uses
+    (eos-leaf1.netlab.shadowman.dev), so one host pattern covers both vendors.
+    It must be set here: this module (state: replaced) owns every "logging"
+    line and removes any it isn't given #}
+origin_id:
+  text: {{ inventory_hostname }}{{ ('.' ~ netbox_policy.domain_name) if netbox_policy.domain_name is defined else '' }}
+{% endif %}
 trap: informational
