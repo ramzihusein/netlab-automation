@@ -169,8 +169,11 @@ lab_config_contexts:
     weight: 1000
     description: NTP, DNS, syslog, SNMP and login banner for every NetLab device
     data:
-      ntp_servers: [pool.ntp.org]
-      name_servers: [1.1.1.1, 8.8.8.8]  # needed for ntp_servers' hostname to resolve at all
+      # By IP: IOS can't resolve hostnames in its mgmt VRF (clab-mgmt), so with
+      # pool.ntp.org its clock never synced (was 5 h off, and Splunk filed its
+      # logs in the future). These are time.google.com.
+      ntp_servers: [216.239.35.0, 216.239.35.4]
+      name_servers: [1.1.1.1, 8.8.8.8]
       domain_name: netlab.shadowman.dev  # TODO confirm
       syslog_hosts: [172.20.21.1]
       snmp_ro_community: netlab-ro
