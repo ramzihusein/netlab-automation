@@ -10,9 +10,9 @@
 # default, IOS via "logging origin-id string"), so every rule matches only
 # those hosts and ignores everyone else's events on the shared stream.
 #
-# STAGE 1 (watch only): the rules just print what they would do, to confirm
-# the shared stream delivers our events here and the field names are right.
-# Stage 2 swaps each debug for the job launch noted next to it.
+# AAP logs in to the devices as "aap" (credential "Containerlab Devices
+# Automation"), so its own fixes log "Configured ... by aap" and never set
+# off another fix.
 
 - name: Remediate Containerlab devices from Splunk alerts
   hosts: all
@@ -25,7 +25,6 @@
   rules:
     # Someone shut an interface (or it went down): bring the device's
     # interfaces back to what NetBox says, right away.
-    # Stage 2: run_job_template "Configure Containerlab Interfaces from Netbox"
     - name: Interface went down
       condition: >-
         event.payload.results.host is search("[.]netlab[.]shadowman[.]dev$")
@@ -36,16 +35,15 @@
         group_by_attributes:
           - event.payload.results.host
       action:
-        debug:
-          msg: >-
-            WOULD restore interfaces on
-            {{ event.payload.results.host.split('.')[0] }}:
-            {{ event.payload.results._raw }}
+        run_job_template:
+          name: Configure Containerlab Interfaces from Netbox
+          organization: Networking
+          job_args:
+            limit: "{{ event.payload.results.host.split('.')[0] }}"
 
     # Any change made by hand (AAP's own pushes log in as "aap" and are
     # skipped). Waits until a device has been quiet for a minute, so it runs
     # once per editing session and never overlaps the interface fix above.
-    # Stage 2: run_job_template "Configure Containerlab from Netbox"
     - name: Config changed by hand
       condition: >-
         event.payload.results.host is search("[.]netlab[.]shadowman[.]dev$")
@@ -56,16 +54,27 @@
         group_by_attributes:
           - event.payload.results.host
       action:
-        debug:
-          # once_after hands the action one match as "event", but several
-          # as "events" (m_0, m_1, ...): use the latest either way.
-          msg: >-
-            WOULD re-apply NetBox intent to
-            {{ ((events.values() | list | last) if events is defined else event).payload.results.host.split('.')[0] }}:
-            {{ ((events.values() | list | last) if events is defined else event).payload.results._raw }}
+        run_job_template:
+          name: Configure Containerlab from Netbox
+          organization: Networking
+          job_args:
+            # once_after hands the action one match as "event", but several
+            # as "events" (m_0, m_1, ...): take the device from either.
+            limit: "{{ ((events.values() | list | last) if events is defined else event).payload.results.host.split('.')[0] }}"
 
-    # Anything else from the Containerlab devices: show it, so stage 1
-    # reveals events the rules above don't expect.
+    # AAP's own fixes: nothing to do (this is the loop guard).
+    - name: Change made by AAP
+      condition: >-
+        event.payload.results.host is search("[.]netlab[.]shadowman[.]dev$")
+        and event.payload.results._raw is search("SYS-5-CONFIG_I")
+        and event.payload.results._raw is search("by aap ")
+      action:
+        debug:
+          msg: >-
+            {{ event.payload.results.host.split('.')[0] }} changed by AAP
+            itself, nothing to do
+
+    # Anything else from the Containerlab devices: show it in the log.
     - name: Other Containerlab event
       condition: >-
         event.payload.results.host is search("[.]netlab[.]shadowman[.]dev$")
