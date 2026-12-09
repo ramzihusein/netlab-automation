@@ -57,10 +57,12 @@
           - event.payload.results.host
       action:
         debug:
+          # once_after hands the action the grouped events as "events"
+          # (m_0, m_1, ...), not "event": use the latest one.
           msg: >-
             WOULD re-apply NetBox intent to
-            {{ event.payload.results.host.split('.')[0] }}:
-            {{ event.payload.results._raw }}
+            {{ (events.values() | list | last).payload.results.host.split('.')[0] }}:
+            {{ (events.values() | list | last).payload.results._raw }}
 
     # Anything else from the Containerlab devices: show it, so stage 1
     # reveals events the rules above don't expect.
