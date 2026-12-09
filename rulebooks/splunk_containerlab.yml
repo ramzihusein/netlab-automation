@@ -1,22 +1,23 @@
 ---
-# Rulebook activation: "NetLab Splunk Self-Heal"   (shared lab)
+# Rulebook activation: "Splunk Containerlab Remediation"   (shared lab)
 # The webhook source below is replaced at activation time by the shared AAP
-# event stream "Splunk", which other teams' rulebooks also listen on. Splunk's
-# "Ansible Action" alerts post one event per log line:
+# event stream "Splunk", which other teams' rulebooks also listen on. The
+# Splunk alerts "Containerlab Interface Down" and "Containerlab Config Change"
+# (Ansible Action, real-time, per result) post one event per log line:
 #   event.payload.results = {host, index, sourcetype, _raw, ...}
 #
-# Our devices log as <name>.netlab.shadowman.dev (Arista by default, IOS via
-# "logging origin-id string"), so every rule matches only those hosts and
-# ignores everyone else's events on the shared stream.
+# The Containerlab devices log as <name>.netlab.shadowman.dev (Arista by
+# default, IOS via "logging origin-id string"), so every rule matches only
+# those hosts and ignores everyone else's events on the shared stream.
 #
 # STAGE 1 (watch only): the rules just print what they would do, to confirm
 # the shared stream delivers our events here and the field names are right.
 # Stage 2 swaps each debug for the job launch noted next to it.
 
-- name: Self-heal NetLab devices from Splunk alerts
+- name: Remediate Containerlab devices from Splunk alerts
   hosts: all
   sources:
-    - name: netlab_splunk
+    - name: splunk_containerlab
       ansible.eda.webhook:
         host: 0.0.0.0
         port: 5000
@@ -61,11 +62,11 @@
             {{ event.payload.results.host.split('.')[0] }}:
             {{ event.payload.results._raw }}
 
-    # Anything else from our devices: show it, so stage 1 reveals events the
-    # rules above don't expect.
-    - name: Other NetLab event
+    # Anything else from the Containerlab devices: show it, so stage 1
+    # reveals events the rules above don't expect.
+    - name: Other Containerlab event
       condition: >-
         event.payload.results.host is search("[.]netlab[.]shadowman[.]dev$")
       action:
         debug:
-          msg: "Unmatched NetLab event: {{ event.payload.results }}"
+          msg: "Unmatched Containerlab event: {{ event.payload.results }}"
