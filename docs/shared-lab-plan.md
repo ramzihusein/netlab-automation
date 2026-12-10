@@ -407,23 +407,57 @@ attached — exactly as designed. Built:
   only, from `aws_region`'s `default('')` fallback; worth a `netlab_site_description` override
   later if it's ever worth tidying, not urgent.
 
-## Side investigation (paused): device syslog to Splunk
+## Progress: Splunk-driven remediation working end-to-end
 
-Not part of the original plan — came up noticing the "spineleaf" owner apparently has their
-devices' logs in this shared lab's Splunk instance. Set up two new dedicated TCP inputs (`5518`
-arista_switch_log, `5519` cisco:ios, separate from spineleaf's existing `5514`-`5517` so nothing
-gets mixed into their dashboards), but hit a real blocker: devices on the `172.20.21.0/24` mgmt
-bridge can reach the public internet fine (`ping 8.8.8.8` works) but get 100% packet loss / TCP
-timeouts reaching Splunk directly at `172.16.2.101` (an internal LAN02 host, same subnet as
-`containerlab.shadowman.dev` itself). Checked this host's own `firewalld`/`iptables` for a
-per-subnet rule that might explain spineleaf's subnet (`172.20.20.0/24`) working where ours
-doesn't — found nothing (firewalld's active zone only has spineleaf's 4 inbound ports open,
-`masquerade: no`, no rich rules or source-based entries for either subnet at all). So either the
-block is enforced somewhere this VM's own OS can't see (vSphere port group ACL, a separate
-network firewall appliance), or — still unconfirmed — spineleaf's devices might not actually be
-the live source of those existing Splunk inputs at all. Paused here to ask the lab admin /
-verify tomorrow, rather than keep guessing. Not blocking anything else — self-heal and the
-VLAN/drift workflows don't depend on this.
+Device logs now go to the shared lab's Splunk, and an interface shut or a hand-made config change
+on any of the four devices is fixed automatically. Tested on both vendors (ios-spine2 Gi3,
+eos-leaf1 Ethernet3): the interfaces job restores the port within about 10-15 s, the full
+NetBox reconcile follows 60 s later, and nothing runs after that (no loop). This replaces the
+legacy "Splunk" interface-down demo; its owner changed the legacy rulebook to ignore our devices.
+
+The earlier blocker (devices couldn't reach Splunk at `172.16.2.101`) is gone: we use the shared
+lab's existing Splunk inputs, `5516` (Arista, `index=arista`, sourcetype `arista_switch_log`) and
+`5515` (IOS over TCP, `index=cisco`, sourcetype `cisco:ios`), set in `vars/netlab-shared-lab.yml`
+as `splunk_syslog`. Built:
+
+- **Device logging** (`base_services` role), shared lab only (`splunk_syslog` defined):
+  - IOS sends no hostname by default, so Splunk showed `host=Dec` or the message tag. Fixed with
+    `logging origin-id string <name>.netlab.shadowman.dev`. It must live in `ios_syslog.yml.j2`:
+    `ios_logging_global` with `state: replaced` owns every `logging` line and deleted it seconds
+    after `ios_config` set it.
+  - IOS stamped syslog in UTC with no zone, and Splunk filed the events 5 h in the future, so a
+    real-time alert never saw them. Fixed with `clock timezone`/`summer-time` plus
+    `service timestamps log datetime msec localtime show-timezone`, as the lab's other IOS
+    devices do.
+  - NTP is set by IP (`ntp_servers`, time.google.com): hostname lookups in the IOS mgmt VRF
+    `clab-mgmt` hang, so with `pool.ntp.org` the clock never synced.
+- **Splunk alerts** "Containerlab Interface Down" and "Containerlab Config Change" (real-time,
+  per-result, "Ansible Action" webhook add-on, so the payload is `event.payload.results.*`).
+  Searches filter on `host=*.netlab.shadowman.dev`. Real-time per-result alerts can't use
+  `stats` or other transforming commands. The add-on's target is global, so every alert posts to
+  the shared "Splunk" event stream.
+- **Reused the shared "Splunk" event stream** (id 10, Infrastructure org) on purpose, for the
+  customer story "one event stream, several rulebooks from different teams". Each rulebook must
+  therefore filter for its own hosts.
+- **`rulebooks/splunk_containerlab.yml`**, activation "Splunk Containerlab Remediation"
+  (restart policy Always; on-failure doesn't restart after a rule error):
+  - interface down → JT 1601 "Configure Containerlab Interfaces from Netbox"
+    (`configure_interfaces.yml`), limit the device, throttled `once_within: 60 seconds`;
+  - config changed by anyone but `aap` → JT 1592 "Configure Containerlab from Netbox", after 60 s
+    with no further changes (`once_after`). **Gotcha**: `once_after` hands the action `event` for
+    one match but `events` for several, so the limit expression handles both.
+- **Loop guard**: AAP logs in to the devices as a separate local user `aap` (credential
+  "Containerlab Devices Automation"), so its own fixes log `Configured ... by aap` and are
+  ignored. **Manual step**: the `aap` login was added on each device by hand and isn't created by
+  any playbook, so re-create it after a topology redeploy (automating it was deferred: it would
+  need a playbook run as `admin` plus a custom credential type for the password).
+- RBAC again: the `eda` service account needed Execute on JT 1601, as with JT 1592.
+- Event-stream activations keep the rulebook version they were created with: after changing the
+  rulebook, sync "Netbox Rulebooks" and **delete and recreate** the activation.
+
+Still open from this piece: move the Splunk host/ports from `vars/netlab-shared-lab.yml` into
+NetBox's "Global services" config context; ServiceNow incident and Mattermost post around a
+remediation.
 
 ## Next step
 
@@ -432,6 +466,5 @@ Network core, device config push, and the EDA event path are all working end-to-
 clean, repeatable bootstrap from scratch, but everything so far has been done by hand-building
 individual objects, which has also been the thing that surfaced every real bug and gotcha along
 the way (none of them were visible from just reading the code). Remaining piece: the VLAN/drift
-workflows (WF 44 / WF 49 equivalents). Self-heal (device syslog → EDA → incident) is explicitly
-out of reach until the NAT'd-port / syslog-source question for this environment is revisited —
-not yet looked at.
+workflows (WF 44 / WF 49 equivalents). Self-heal now works through Splunk (see above); the
+ServiceNow incident and Mattermost post around it are next.

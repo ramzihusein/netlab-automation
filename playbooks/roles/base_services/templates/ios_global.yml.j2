@@ -4,14 +4,17 @@
 {% if netbox_policy.domain_name is defined %}
 - ip domain name {{ netbox_policy.domain_name }}
 {% endif %}
-{% for server in netbox_policy.name_servers | default([]) %}
-- ip name-server {{ ('vrf ' ~ mgmt_vrf ~ ' ') if mgmt_vrf is defined else '' }}{{ server }}
-{% endfor %}
+{#  IOS keeps all name servers on one line, so send them as one line; one line
+    per server never matched running-config and was re-sent on every run #}
+{% if netbox_policy.name_servers | default([]) | length > 0 %}
+- ip name-server {{ ('vrf ' ~ mgmt_vrf ~ ' ') if mgmt_vrf is defined else '' }}{{ netbox_policy.name_servers | join(' ') }}
+{% endif %}
 {% if netbox_policy.snmp_ro_community is defined %}
 - snmp-server community {{ netbox_policy.snmp_ro_community }} RO
 {% endif %}
 {% if splunk_syslog is defined %}
-- clock timezone EST -5
+{#  Running-config adds the minutes offset ("-5 0") #}
+- clock timezone EST -5 0
 - clock summer-time EDT recurring
 {#  IOS stamps syslog in UTC with no zone by default; Splunk read that as EST
     and filed our events 5 h in the future. Local time with the zone shown is
