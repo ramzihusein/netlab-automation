@@ -4,11 +4,23 @@
 #                          -> that device plus the devices cabled to it
 #   not set                -> every device (or the job's limit)
 
+# A device whose SSH port is set but empty or not a number (e.g. a test device
+# added to NetBox without its clab_ssh_port custom field) can't be reached,
+# and its bad port fails the run for every device, not just itself. meta runs
+# without opening a connection, so it can drop such a device before any task
+# reads its port. Devices with no ansible_port at all (the AWS inventory) use
+# the default SSH port and are kept.
+- name: Skip devices with no usable SSH port in NetBox
+  ansible.builtin.meta: end_host
+  when:
+    - ansible_port is defined
+    - ansible_port | string is not match('^[0-9]+$')
+
 - name: Work out which devices this change affects
   ansible.builtin.set_fact:
     netbox_targets: >-
-      {{ ansible_play_hosts_all if not changed
-         else ([changed] + cabled_neighbors) | select('in', ansible_play_hosts_all) | unique | list }}
+      {{ ansible_play_hosts if not changed
+         else ([changed] + cabled_neighbors) | select('in', ansible_play_hosts) | unique | list }}
   vars:
     changed: "{{ changed_device | default('') }}"
     cabled_neighbors: >-
@@ -19,7 +31,10 @@
 - name: Show which devices will be configured
   ansible.builtin.debug:
     msg: >-
-      {{ ('NetBox change on ' ~ changed_device ~ ' -> ') if changed_device | default('') else 'All devices -> ' }}{{ netbox_targets | join(', ') }}
+      {{ ('NetBox change on ' ~ changed_device ~ ' -> ') if changed_device | default('') else 'All devices -> ' }}{{ netbox_targets | join(', ') }}{{
+      ('. Skipped, no SSH port in NetBox: ' ~ skipped | join(', ')) if skipped else '' }}
+  vars:
+    skipped: "{{ ansible_play_hosts_all | difference(ansible_play_hosts) }}"
   run_once: true
 
 - name: Skip devices this change doesn't affect
