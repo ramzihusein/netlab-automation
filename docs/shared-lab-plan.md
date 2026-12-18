@@ -468,3 +468,18 @@ individual objects, which has also been the thing that surfaced every real bug a
 the way (none of them were visible from just reading the code). Remaining piece: the VLAN/drift
 workflows (WF 44 / WF 49 equivalents). Self-heal now works through Splunk (see above); the
 ServiceNow incident and Mattermost post around it are next.
+
+## AAP device login ("aap") after redeploys (added 2026-12-18)
+
+A redeploy of the lab (ours, or the host's maintenance) wipes the `aap` device login, and every
+job using credential "Containerlab Devices Automation" then fails. JT **"Configure Containerlab
+Device Login"** (`playbooks/configure_device_login.yml`) re-creates it:
+- Logs in as `admin` (machine credential "Containerlab Devices Admin").
+- Password from a custom credential type "Containerlab Device Login" (fields `username`,
+  `password`; extra_vars `device_login_user`, `device_login_password`). Same values as
+  "Containerlab Devices Automation": change both together.
+- Role/privilege from NetBox config context "NetLab - Device logins" (`local_users`). The password
+  is never stored in NetBox.
+- Runs after Deploy Lab and on a schedule. With nothing to do it sends no config; when it adds the
+  login, Splunk's "Containerlab Config Change" alert follows (change by `admin`), which re-applies
+  NetBox config to that device.

@@ -1,0 +1,56 @@
+---
+# Creates the device login named by the AAP credential "Containerlab Device
+# Login" (device_login_user / device_login_password), with the role and
+# privilege that NetBox's config context gives it under local_users.
+# Only adds or updates that one user: it never removes other logins.
+
+- name: Look up the login in NetBox's local_users
+  ansible.builtin.set_fact:
+    device_login: >-
+      {{ netbox_policy.local_users | default([])
+         | selectattr('name', 'equalto', device_login_user) | first | default({}) }}
+
+- name: Stop if NetBox doesn't define this login
+  ansible.builtin.assert:
+    that: device_login | length > 0
+    fail_msg: >-
+      NetBox's config context has no local_users entry named
+      "{{ device_login_user }}". Add it (vars/*.yml lab_config_contexts, then
+      run Populate NetBox) or fix the credential's username.
+    quiet: true
+
+# update_password on_create: a login that's already there is left alone, so a
+# run with nothing to do sends no config and sets off no Splunk "Config
+# Change" alert. After changing the password in AAP, launch once with
+# device_login_update_password=always to push it.
+- name: Login (Arista)
+  arista.eos.eos_user:
+    name: "{{ device_login.name }}"
+    configured_password: "{{ device_login_password }}"
+    role: "{{ device_login.eos_role | default(omit) }}"
+    privilege: "{{ device_login.privilege | default(omit) }}"
+    update_password: "{{ device_login_update_password | default('on_create') }}"
+    state: present
+  when: ansible_network_os == 'arista.eos.eos'
+  no_log: true
+  register: r_eos_login
+
+- name: Login (Cisco)
+  cisco.ios.ios_user:
+    name: "{{ device_login.name }}"
+    configured_password: "{{ device_login_password }}"
+    password_type: secret
+    privilege: "{{ device_login.privilege | default(omit) }}"
+    update_password: "{{ device_login_update_password | default('on_create') }}"
+    state: present
+  when: ansible_network_os == 'cisco.ios.ios'
+  no_log: true
+  register: r_ios_login
+
+# no_log hides the result, so say what happened here instead.
+- name: Show the result
+  ansible.builtin.debug:
+    msg: >-
+      {{ device_login.name }}: {{ 'created or updated' if login_changed else 'already there' }}
+  vars:
+    login_changed: "{{ r_eos_login is changed or r_ios_login is changed }}"

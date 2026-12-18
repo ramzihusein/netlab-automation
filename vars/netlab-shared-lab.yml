@@ -180,6 +180,14 @@ lab_config_contexts:
       banner: >-
         Authorized access only. This device is managed by Red Hat Ansible
         Automation Platform from NetBox; manual changes will be overwritten.
+  - name: NetLab - Device logins
+    weight: 1000
+    description: Local logins every device must have (passwords are kept in AAP, not here)
+    data:
+      local_users:
+        # AAP's own login (credential "Containerlab Devices Automation").
+        # Created by "Configure Containerlab Device Login".
+        - {name: aap, privilege: 15, eos_role: network-admin}
   - name: NetLab - Security policy
     weight: 1000
     description: ACLs, and which NetBox interface tag binds each one

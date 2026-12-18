@@ -1,0 +1,36 @@
+---
+# Job Template: Configure Containerlab Device Login
+#
+# Makes sure AAP's own device login ("aap") exists on every Containerlab
+# device. A redeploy (containerlab deploy --reconfigure, by us or by the host's
+# maintenance) wipes it, and then every job that logs in as "aap" fails.
+#
+# Logs in with the devices' built-in "admin" login, since "aap" may not exist
+# yet. Credentials on the job template:
+#   Machine:  "Containerlab Devices Admin"  (admin / admin)
+#   Custom:   "Containerlab Device Login"   (type "Containerlab Device Login",
+#             injects device_login_user and device_login_password; same
+#             username and password as "Containerlab Devices Automation")
+# The login's role and privilege come from NetBox (config context
+# "NetLab - Device logins", local_users).
+#
+# Run after Deploy Lab and on a schedule. With nothing to do it sends no
+# config. When it does add the login, the device logs a config change by
+# "admin", so Splunk's "Containerlab Config Change" alert follows with a
+# "Configure Containerlab from Netbox" run for that device a minute later.
+#
+# Optional: device_login_update_password=always  push a changed password
+
+- name: Make sure AAP's device login exists
+  hosts: all
+  gather_facts: false
+
+  roles:
+    - netbox_scope
+    - device_login
+
+  post_tasks:
+    - name: Save configuration
+      ansible.builtin.include_role:
+        name: save_config
+      when: r_eos_login is changed or r_ios_login is changed
